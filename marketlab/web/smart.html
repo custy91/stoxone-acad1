@@ -535,6 +535,23 @@
         box.innerHTML = `<div style="padding:24px;color:#6b7280;font-size:13px;">Loading interactive chart…</div>`;
         return;
       }
+      const fmtIstAxis = (t) =>
+        new Date(t * 1000).toLocaleTimeString("en-IN", {
+          timeZone: "Asia/Kolkata",
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: false,
+        });
+      const fmtIstCrosshair = (t) =>
+        new Date(t * 1000).toLocaleString("en-IN", {
+          timeZone: "Asia/Kolkata",
+          day: "2-digit",
+          month: "short",
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: false,
+        }) + " IST";
+
       const chart = window.LightweightCharts.createChart(box, {
         width: box.clientWidth || 980,
         height: 400,
@@ -542,7 +559,13 @@
         grid: { vertLines: { color: "#f1f5f9" }, horzLines: { color: "#f1f5f9" } },
         crosshair: { mode: window.LightweightCharts.CrosshairMode.Normal },
         rightPriceScale: { borderColor: "#e5e7eb" },
-        timeScale: { borderColor: "#e5e7eb", timeVisible: true, secondsVisible: false },
+        localization: { timeFormatter: fmtIstCrosshair },
+        timeScale: {
+          borderColor: "#e5e7eb",
+          timeVisible: true,
+          secondsVisible: false,
+          tickMarkFormatter: fmtIstAxis,
+        },
       });
 
       const candleSeries = chart.addCandlestickSeries({
@@ -556,10 +579,11 @@
         priceLineVisible: false, lastValueVisible: true,
       });
 
-      // Build 5-minute IST timestamps for the session
-      const baseDate = new Date();
-      baseDate.setHours(9, 15, 0, 0);
-      const baseSec = Math.floor(baseDate.getTime() / 1000);
+      // Build 5-minute IST timestamps (09:15 IST = 03:45 UTC) for the session
+      const nowIst = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
+      const baseSec = Math.floor(
+        Date.UTC(nowIst.getFullYear(), nowIst.getMonth(), nowIst.getDate(), 3, 45, 0) / 1000
+      );
       let tpv = 0, vs = 0;
       const cData = [], vData = [];
       bars.forEach((b, i) => {
