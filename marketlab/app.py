@@ -30,6 +30,7 @@ from lab.strategies import STRATEGIES
 from lab import prices as AN
 
 ROOT = Path(__file__).resolve().parent
+HOST = os.environ.get("MARKETLAB_HOST", "127.0.0.1")
 PORT = int(os.environ.get("MARKETLAB_PORT", "8810"))
 _C = {}
 
@@ -421,8 +422,12 @@ class Handler(SimpleHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError, OSError):
             return
 
+    def _allowed_hosts(self):
+        extra = [h.strip().lower() for h in os.environ.get("MARKETLAB_ALLOWED_HOSTS", "lab.tradeops.in,marketlab-p9.style.dev").split(",") if h.strip()]
+        return {"localhost", "127.0.0.1", *extra}
+
     def broker_callback(self, bid, q):
-        if (self.headers.get("Host") or "").split(":")[0] not in ("localhost", "127.0.0.1"):
+        if (self.headers.get("Host") or "").split(":")[0].lower() not in self._allowed_hosts():
             return self.send_json({"error": "forbidden"}, 403)
         try:
             ok, text = True, f"{AN.finish_login(bid, q)} is connected. Live prices start in a few seconds."
@@ -448,10 +453,11 @@ class Handler(SimpleHTTPRequestHandler):
     def _local(self):
         """Settings may be changed only by a page served from this computer (stops other websites from
         posting to it through your browser)."""
-        host = (self.headers.get("Host") or "").split(":")[0]
+        allowed = self._allowed_hosts()
+        host = (self.headers.get("Host") or "").split(":")[0].lower()
         origin = self.headers.get("Origin")
-        ok_host = host in ("localhost", "127.0.0.1")
-        ok_origin = origin is None or urlparse(origin).hostname in ("localhost", "127.0.0.1")
+        ok_host = host in allowed
+        ok_origin = origin is None or (urlparse(origin).hostname or "").lower() in allowed
         return ok_host and ok_origin and self.headers.get("X-Requested-With") == "marketlab"
 
     def do_POST(self):
@@ -603,4 +609,4 @@ if __name__ == "__main__":
             if isinstance(sys.exc_info()[1], (ConnectionError, TimeoutError)):
                 return                      # a browser tab closed or reloaded: nothing to report
             super().handle_error(request, client_address)
-    Server(("127.0.0.1", PORT), Handler).serve_forever()
+    Server((HOST, PORT), Handler).serve_forever()

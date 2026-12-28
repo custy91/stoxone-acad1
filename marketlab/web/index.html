@@ -16,15 +16,19 @@ html,body{margin:0;background:#edf0f3}
 .section{display:block}
 .divider{height:1px;background:#d9dee6;margin:8px 22px 6px}
 #disc{background:#fff7e0;border-bottom:1px solid #f1d58a;color:#6b4e00;font:12px Inter,system-ui,sans-serif;padding:7px 22px;text-align:center}
-#boot{font:13px Inter,system-ui,sans-serif;color:#6b7487;padding:40px;text-align:center}
+
+@keyframes ml-shimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}
+.ml-skel{background:linear-gradient(90deg,#e5e7eb 25%,#f3f4f6 50%,#e5e7eb 75%);background-size:200% 100%;animation:ml-shimmer 1.35s ease-in-out infinite;border-radius:8px}
+#boot{max-width:1600px;margin:16px auto;padding:0 18px;display:grid;grid-template-columns:245px 1fr 390px;gap:14px}
+
 /* Dark mode flips the whole page, charts included: invert the lightness, then turn the hues back,
    so green stays green and red stays red. One rule covers every part and every chart. */
 html.dark,html.dark body{background:#000}
 html.dark .divider{background:rgba(255,255,255,.08)}
 /* Smart Money draws its own true dark theme (black, glow); the other parts still use the inverted look */
-html.dark body>*:not(#smart-host):not(.divider):not(#top):not(#lpm){filter:invert(1) hue-rotate(180deg)}
+html.dark body>*:not(#smart-host):not(#sector-host):not(.divider):not(#top):not(#lpm){filter:invert(1) hue-rotate(180deg)}
 /* pure black page in dark mode: the inverted parts get a white base, which turns black */
-html.dark .section:not(#smart-host){background:#fff}
+html.dark .section:not(#smart-host):not(#sector-host){background:#fff}
 html.dark #src{background:#000;border-bottom:1px solid rgba(255,255,255,.08)}
 html.dark #disc{background:#050505;border-bottom-color:rgba(255,255,255,.08);color:#c9b26a}
 .fab{position:fixed;bottom:16px;z-index:100;display:flex;align-items:center;gap:7px;font:600 12.5px Inter,system-ui,sans-serif;
@@ -153,7 +157,7 @@ html.dark #lpm{--bg:#0a0c10;--bg2:#11141b;--ln:rgba(255,255,255,.1);--tx:#e8ebf1
 </div>
 <div id="disc"><b>Educational software · not investment advice.</b> Everything on this page is computed on your own computer from public data (or your own broker's feed, if you connect it). Patterns and backtests are not recommendations. You are responsible for your own trades.</div>
 </div>
-<div id="boot">Loading the dashboard…</div>
+<div id="boot"><div class="ml-skel" style="height:640px"></div><div class="ml-skel" style="height:640px"></div><div class="ml-skel" style="height:640px"></div></div>
 <div class="section" id="smart-host"></div>
 <div class="divider"></div>
 <div class="section" id="sector-host"></div>
