@@ -5,3 +5,7 @@ out/
 .DS_Store
 .stoxnews-data/
 npm-debug.log*
+marketlab/.venv/
+marketlab/data/
+**/__pycache__/
+*.pyc

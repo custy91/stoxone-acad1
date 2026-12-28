@@ -1,11 +1,9 @@
 services:
   - type: web
     name: stoxone-academy
-    runtime: node
+    runtime: docker
     plan: free
     region: singapore
-    buildCommand: npm install && npm run build
-    startCommand: node server/server.mjs
     healthCheckPath: /api/stoxnews/polls
     envVars:
       - key: NODE_ENV

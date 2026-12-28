@@ -2,12 +2,76 @@ import { handleStoxNewsApi, startStoxNewsScheduler } from "./stoxnews-engine.mjs
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
+import { spawn } from "node:child_process";
 import { URL } from "node:url";
 
 const SITE_DIR =
   process.env.SITE_DIR ||
   (fs.existsSync("/srv/site") ? "/srv/site" : path.resolve(process.cwd(), "out"));
 const PORT = Number(process.env.PORT || 3000);
+const MARKETLAB_PORT = Number(process.env.MARKETLAB_PORT || 8810);
+
+function startMarketLab() {
+  const mlDir = path.resolve(process.cwd(), "marketlab");
+  const appPy = path.join(mlDir, "app.py");
+  if (!fs.existsSync(appPy)) return;
+  const venvPy = path.join(mlDir, ".venv", "bin", "python3");
+  const pyBin = fs.existsSync(venvPy) ? venvPy : "python3";
+
+  const launch = () => {
+    const child = spawn(pyBin, [appPy], {
+      cwd: mlDir,
+      env: { ...process.env, MARKETLAB_PORT: String(MARKETLAB_PORT), PYTHONUNBUFFERED: "1" },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    child.stdout?.on("data", (d) => process.stdout.write(`[marketlab] ${d}`));
+    child.stderr?.on("data", (d) => process.stderr.write(`[marketlab] ${d}`));
+    child.on("exit", (code) => {
+      console.error(`[marketlab] exited (${code}), restarting in 5s...`);
+      setTimeout(launch, 5000);
+    });
+  };
+  launch();
+}
+
+function isMarketLabPath(pathname) {
+  if (pathname === "/marketlab" || pathname.startsWith("/marketlab/")) return true;
+  if (pathname === "/smart.html" || pathname === "/sector.html" || pathname === "/lab.html") return true;
+  const prefixes = ["/api/rt/", "/api/sm/", "/api/lab/"];
+  if (prefixes.some((p) => pathname.startsWith(p))) return true;
+  const exacts = ["/api/research", "/api/status", "/api/horizon", "/api/sector", "/api/stock", "/api/search", "/api/chart", "/api/tick"];
+  return exacts.includes(pathname);
+}
+
+function proxyToMarketLab(req, res, u) {
+  let targetPath = u.pathname + u.search;
+  if (u.pathname === "/marketlab" || u.pathname === "/marketlab/") {
+    targetPath = "/" + u.search;
+  } else if (u.pathname.startsWith("/marketlab/")) {
+    targetPath = u.pathname.slice("/marketlab".length) + u.search;
+  }
+
+  const proxyReq = http.request(
+    {
+      hostname: "127.0.0.1",
+      port: MARKETLAB_PORT,
+      path: targetPath,
+      method: req.method,
+      headers: { ...req.headers, host: `127.0.0.1:${MARKETLAB_PORT}` },
+    },
+    (proxyRes) => {
+      res.writeHead(proxyRes.statusCode || 200, proxyRes.headers);
+      proxyRes.pipe(res);
+    }
+  );
+  proxyReq.on("error", () => {
+    if (!res.headersSent) {
+      res.writeHead(503, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: "MarketLab service is starting up, please retry in a moment." }));
+    }
+  });
+  req.pipe(proxyReq);
+}
 const UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
 
@@ -668,6 +732,11 @@ const server = http.createServer(async (req, res) => {
   try {
     const u = new URL(req.url || "/", `http://127.0.0.1:${PORT}`);
 
+    if (isMarketLabPath(u.pathname)) {
+      proxyToMarketLab(req, res, u);
+      return;
+    }
+
     if (u.pathname.startsWith("/api/stoxnews/")) {
       const snRes = await handleStoxNewsApi(u, req, readReqBody);
       if (snRes) {
@@ -728,6 +797,7 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+startMarketLab();
 startStoxNewsScheduler();
 server.listen(PORT, "0.0.0.0", () => {
   console.log(`StoxOne server listening on ${PORT}`);
