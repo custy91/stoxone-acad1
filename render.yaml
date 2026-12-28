@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: stoxone-academy
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm install && npm run build
+    startCommand: node server/server.mjs
+    healthCheckPath: /api/stoxnews/polls
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: STOXNEWS_DATA_DIR
+        value: /tmp/stoxnews-data
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: STOXNEWS_ADMIN_KEY
+        sync: false

@@ -1,0 +1,131 @@
+@import "tailwindcss";
+
+:root {
+  --bg: #f6f7fb;
+  --surface: #ffffff;
+  --surface-2: #f1f4f9;
+  --surface-3: #e5eaf2;
+  --border: rgba(15, 23, 42, 0.09);
+  --border-strong: rgba(15, 23, 42, 0.16);
+  --fg: #0f172a;
+  --fg-secondary: #334155;
+  --fg-muted: #64748b;
+  --brand: #059669;
+  --brand-soft: rgba(5, 150, 105, 0.1);
+  --warn: #d97706;
+  --danger: #dc2626;
+  --info: #0284c7;
+}
+
+html,
+body {
+  background-color: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+button:not(:disabled),
+[role="button"]:not([aria-disabled="true"]),
+a[href],
+summary,
+input[type="range"],
+input[type="checkbox"],
+input[type="radio"],
+select {
+  cursor: pointer;
+}
+
+.num,
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Academy typography scaling (inspired by Tredye Academy) */
+.ac-root {
+  --ac-k: 1;
+}
+.ac-root[data-large="true"] {
+  --ac-k: 1.15;
+}
+.ac-t-title {
+  font-size: calc(1.55rem * var(--ac-k));
+  letter-spacing: -0.022em;
+  line-height: 1.18;
+}
+.ac-t-lead {
+  font-size: calc(1.03rem * var(--ac-k));
+  line-height: 1.6;
+}
+.ac-t-body {
+  font-size: calc(0.9375rem * var(--ac-k));
+  line-height: 1.62;
+}
+.ac-t-key {
+  font-size: calc(0.95rem * var(--ac-k));
+  line-height: 1.5;
+}
+@media (max-width: 639px) {
+  .ac-t-title {
+    font-size: calc(1.3rem * var(--ac-k));
+  }
+  .ac-t-lead {
+    font-size: calc(0.97rem * var(--ac-k));
+  }
+}
+[data-presenting="true"] .ac-t-title {
+  font-size: calc(2rem * var(--ac-k));
+}
+[data-presenting="true"] .ac-t-lead {
+  font-size: calc(1.18rem * var(--ac-k));
+}
+
+/* Micro-interaction nudge pulse */
+@keyframes ac-beckon {
+  0%, 100% {
+    opacity: 0;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.7;
+    transform: scale(1.04);
+  }
+}
+.ac-nudge {
+  position: relative;
+}
+.ac-nudge[data-nudge="true"]::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow: 0 0 0 2px var(--brand);
+  animation: ac-beckon 2.6s ease-in-out infinite;
+}
+
+/* Print / PDF Cheat Sheet support */
+@media print {
+  body.ac-printing * {
+    visibility: hidden;
+  }
+  body.ac-printing .ac-pr,
+  body.ac-printing .ac-pr * {
+    visibility: visible;
+  }
+  body.ac-printing .ac-pr {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    max-width: none;
+    border: 0;
+    box-shadow: none;
+    background: #fff !important;
+    color: #000 !important;
+  }
+  body.ac-printing .ac-pr * {
+    color: #000 !important;
+    background: transparent !important;
+  }
+}
