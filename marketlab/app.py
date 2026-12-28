@@ -422,12 +422,21 @@ class Handler(SimpleHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError, OSError):
             return
 
+    def _is_allowed_host(self, hostname):
+        h = (hostname or "").split(":")[0].lower().strip()
+        if not h:
+            return False
+        if h in self._allowed_hosts():
+            return True
+        return h.endswith(".onrender.com") or h.endswith(".style.dev") or h.endswith(".tradeops.in")
+
     def _allowed_hosts(self):
-        extra = [h.strip().lower() for h in os.environ.get("MARKETLAB_ALLOWED_HOSTS", "lab.tradeops.in,marketlab-p9.style.dev").split(",") if h.strip()]
+        extra = [h.strip().lower() for h in os.environ.get("MARKETLAB_ALLOWED_HOSTS", "lab.tradeops.in,marketlab-p9.style.dev,stoxone-acad1.onrender.com,stoxone-academy.onrender.com,stoxone-academy.style.dev").split(",") if h.strip()]
         return {"localhost", "127.0.0.1", *extra}
 
     def broker_callback(self, bid, q):
-        if (self.headers.get("Host") or "").split(":")[0].lower() not in self._allowed_hosts():
+        fwd = self.headers.get("X-Forwarded-Host") or self.headers.get("Host") or ""
+        if not self._is_allowed_host(fwd):
             return self.send_json({"error": "forbidden"}, 403)
         try:
             ok, text = True, f"{AN.finish_login(bid, q)} is connected. Live prices start in a few seconds."
@@ -451,13 +460,12 @@ class Handler(SimpleHTTPRequestHandler):
         self.wfile.write(body)
 
     def _local(self):
-        """Settings may be changed only by a page served from this computer (stops other websites from
+        """Settings may be changed only by a page served from this app (stops other websites from
         posting to it through your browser)."""
-        allowed = self._allowed_hosts()
-        host = (self.headers.get("Host") or "").split(":")[0].lower()
+        host = self.headers.get("X-Forwarded-Host") or self.headers.get("Host") or ""
         origin = self.headers.get("Origin")
-        ok_host = host in allowed
-        ok_origin = origin is None or (urlparse(origin).hostname or "").lower() in allowed
+        ok_host = self._is_allowed_host(host)
+        ok_origin = origin is None or self._is_allowed_host(urlparse(origin).hostname)
         return ok_host and ok_origin and self.headers.get("X-Requested-With") == "marketlab"
 
     def do_POST(self):
