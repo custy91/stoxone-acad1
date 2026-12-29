@@ -288,22 +288,78 @@ function parseScreenerHtml(html) {
     if (prev > 0) growth.patYoy = Number((((cur - prev) / prev) * 100).toFixed(1));
   }
 
-  // Parse Official NSE/BSE Filings & Annual Reports from #documents
+  // Parse Official NSE/BSE Filings & Annual Reports from #documents (with dates, newest first)
   const docsSection = html.match(/<section id="documents"[\s\S]*?<\/section>/i)?.[0] || "";
   const filings = [];
-  for (const a of docsSection.matchAll(/<a[^>]*href="(https?:\/\/[^"]+)"[^>]*>([\s\S]*?)<\/a>/gi)) {
-    const link = a[1];
-    const rawText = stripTags(a[2]);
+  const monthMap = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
+  const extractFilingDate = (txt, link) => {
+    const full = txt.match(/(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*[\s,]*(\d{2,4})?/i);
+    if (full) {
+      const day = Number(full[1]);
+      const mon = monthMap[full[2].slice(0, 3).toLowerCase()];
+      const yrRaw = full[3] ? Number(full[3]) : new Date().getFullYear();
+      const yr = yrRaw < 100 ? 2000 + yrRaw : yrRaw;
+      const d = new Date(yr, mon, day);
+      return {
+        dateStr: d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }),
+        ts: d.getTime(),
+      };
+    }
+    const my = txt.match(/(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+(\d{4})/i);
+    if (my) {
+      const mon = monthMap[my[1].slice(0, 3).toLowerCase()];
+      const yr = Number(my[2]);
+      const d = new Date(yr, mon, 15);
+      return { dateStr: `${my[1].slice(0, 3)} ${yr}`, ts: d.getTime() };
+    }
+    const fy = txt.match(/(?:Financial Year|FY)\s*(\d{4})/i) || link.match(/(\d{4})/);
+    if (fy) {
+      const yr = Number(fy[1]);
+      return { dateStr: `FY ${yr}`, ts: new Date(yr, 2, 31).getTime() };
+    }
+    return { dateStr: "Recent", ts: 0 };
+  };
+
+  for (const li of docsSection.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/gi)) {
+    const block = li[1];
+    const aMatch = block.match(/<a[^>]*href="(https?:\/\/[^"]+)"[^>]*>([\s\S]*?)<\/a>/i);
+    if (!aMatch) continue;
+    const link = aMatch[1];
+    const rawText = stripTags(aMatch[2]);
+    const fullLiText = stripTags(block);
     if (!rawText || rawText.length < 4) continue;
     const isAr = link.includes("annual_report") || rawText.toLowerCase().includes("financial year");
     const isCredit = link.includes("crisil") || link.includes("icra") || link.includes("careratings") || rawText.toLowerCase().includes("rating");
+    const { dateStr, ts } = extractFilingDate(fullLiText, link);
     filings.push({
       title: rawText.slice(0, 140),
       category: isAr ? "Annual Report" : isCredit ? "Credit Rating" : "NSE/BSE Filing",
+      date: dateStr,
+      ts,
       link,
     });
-    if (filings.length >= 10) break;
+    if (filings.length >= 20) break;
   }
+  if (filings.length === 0) {
+    for (const a of docsSection.matchAll(/<a[^>]*href="(https?:\/\/[^"]+)"[^>]*>([\s\S]*?)<\/a>/gi)) {
+      const link = a[1];
+      const rawText = stripTags(a[2]);
+      if (!rawText || rawText.length < 4) continue;
+      const isAr = link.includes("annual_report") || rawText.toLowerCase().includes("financial year");
+      const isCredit = link.includes("crisil") || link.includes("icra") || link.includes("careratings") || rawText.toLowerCase().includes("rating");
+      const { dateStr, ts } = extractFilingDate(rawText, link);
+      filings.push({
+        title: rawText.slice(0, 140),
+        category: isAr ? "Annual Report" : isCredit ? "Credit Rating" : "NSE/BSE Filing",
+        date: dateStr,
+        ts,
+        link,
+      });
+      if (filings.length >= 20) break;
+    }
+  }
+  filings.sort((a, b) => (b.ts || 0) - (a.ts || 0));
+  filings.splice(12);
   const isSme = docsSection.includes("SME_AR_") || html.includes("NSE SME") || html.includes("BSE SME");
 
   // Parse Balance Sheet (#balance-sheet) for Debt/Equity, Total Assets & 5-Year History
@@ -540,17 +596,21 @@ async function handleStock(symbolRaw, yahooSymParam) {
       const source = stripTags(block.match(/<source[^>]*>([\s\S]*?)<\/source>/i)?.[1] || "Google News");
       if (!rawTitle) continue;
       const cleanTitle = rawTitle.replace(/\s*-\s*[^-]+$/, "").trim();
+      const ts = pubDate ? new Date(pubDate).getTime() || 0 : 0;
       news.push({
         title: cleanTitle || rawTitle,
         category: "Google News",
         source,
-        date: pubDate
-          ? new Date(pubDate).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })
+        date: ts
+          ? new Date(ts).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })
           : "Recent",
+        ts,
         link,
       });
-      if (news.length >= 6) break;
+      if (news.length >= 15) break;
     }
+    news.sort((a, b) => (b.ts || 0) - (a.ts || 0));
+    news.splice(8);
   } catch {
     // ignore news error
   }

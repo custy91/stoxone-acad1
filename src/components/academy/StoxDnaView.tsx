@@ -1105,10 +1105,15 @@ export function StoxDnaView({
                       className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface-2)] px-3 py-2 transition-colors hover:border-[var(--brand)]"
                     >
                       <div className="min-w-0">
-                        <span className="mr-1.5 rounded bg-[var(--surface)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--brand)]">
-                          {f.category}
-                        </span>
-                        <span className="text-xs font-semibold text-[var(--fg)]">{f.title}</span>
+                        <div className="mb-1 flex flex-wrap items-center gap-1.5 text-[10px]">
+                          <span className="rounded bg-[var(--surface)] px-1.5 py-0.5 font-bold text-[var(--brand)]">
+                            {f.category}
+                          </span>
+                          <span className="font-semibold text-[var(--fg-muted)]">
+                            {(f as { date?: string }).date || "Recent"}
+                          </span>
+                        </div>
+                        <div className="text-xs font-semibold text-[var(--fg)]">{f.title}</div>
                       </div>
                       <ExternalLink className="size-3.5 shrink-0 text-[var(--brand)]" />
                     </a>
