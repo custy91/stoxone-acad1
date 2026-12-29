@@ -600,46 +600,6 @@ export function StoxNewsView({ onOpenStoxDna }: Props) {
               {/* OVERVIEW */}
               {nav === "overview" && (
                 <div className="flex flex-col gap-5">
-                  {/* Daily 5-Question Intelligence Strip */}
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                    <div className="rounded-2xl border border-[var(--border-strong)] bg-[var(--surface)] p-4">
-                      <div className="text-[11px] font-bold uppercase text-[var(--brand)]">
-                        High-Impact Stories
-                      </div>
-                      <div className="num mt-1 text-2xl font-bold text-[var(--fg)]">
-                        {articles.filter((a) => a.impactLevel === "High").length}
-                      </div>
-                      <div className="text-xs text-[var(--fg-muted)]">
-                        Scored &ge; 70/100 materiality
-                      </div>
-                    </div>
-                    <div className="rounded-2xl border border-[var(--border-strong)] bg-[var(--surface)] p-4">
-                      <div className="text-[11px] font-bold uppercase text-[var(--brand)]">
-                        Next Trading Session
-                      </div>
-                      <div className="num mt-1 text-2xl font-bold text-[var(--fg)]">
-                        {radar?.nextTradingSession || "—"}
-                      </div>
-                      <div className="text-xs text-[var(--fg-muted)]">
-                        {radar?.events.filter((e) => e.eventDate === radar.nextTradingSession).length || 0} scheduled radar events
-                      </div>
-                    </div>
-                    <div className="rounded-2xl border border-[var(--border-strong)] bg-[var(--surface)] p-4">
-                      <div className="text-[11px] font-bold uppercase text-[var(--brand)]">
-                        News Sentiment Ratio
-                      </div>
-                      <div className="num mt-1 text-2xl font-bold text-emerald-700">
-                        {articles.filter((a) => a.sentiment === "Bullish").length} Bull /{" "}
-                        <span className="text-rose-600">
-                          {articles.filter((a) => a.sentiment === "Bearish").length} Bear
-                        </span>
-                      </div>
-                      <div className="text-xs text-[var(--fg-muted)]">
-                        Across {articles.length} deduplicated stories
-                      </div>
-                    </div>
-                  </div>
-
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h2 className="text-base font-bold text-[var(--fg)]">
                       Top Intelligence Briefings Today

@@ -5,6 +5,7 @@ import {
   Activity,
   Dna,
   GraduationCap,
+  Home,
   Menu,
   Newspaper,
   ShieldCheck,
@@ -13,6 +14,7 @@ import {
 } from "lucide-react";
 
 export type NavSection =
+  | "home"
   | "stoxpulse"
   | "stoxtalks"
   | "stoxlearn"
@@ -23,6 +25,7 @@ export type NavSection =
 
 interface SiteNavbarProps {
   active: NavSection;
+  onGoHome: () => void;
   onGoStoxPulse: () => void;
   onGoStoxTalks: () => void;
   onGoStoxLearn: () => void;
@@ -33,6 +36,7 @@ interface SiteNavbarProps {
 
 export function SiteNavbar({
   active,
+  onGoHome,
   onGoStoxPulse,
   onGoStoxTalks,
   onGoStoxLearn,
@@ -49,6 +53,12 @@ export function SiteNavbar({
     badge?: string;
     onClick: () => void;
   }[] = [
+    {
+      id: "home",
+      label: "Home",
+      icon: <Home className="size-4" />,
+      onClick: onGoHome,
+    },
     {
       id: "stoxpulse",
       label: "StoxPulse",
@@ -94,12 +104,12 @@ export function SiteNavbar({
   };
 
   return (
-    <header className="sticky top-0 z-40 w-full border-b border-[var(--border)] bg-white/90 backdrop-blur-md">
+    <header className="sticky top-0 z-40 w-full border-b border-[var(--border)] bg-white/95 backdrop-blur-md">
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6">
         {/* Brand */}
         <button
           type="button"
-          onClick={() => handleMobileNav(onGoStoxLearn)}
+          onClick={() => handleMobileNav(onGoHome)}
           className="flex shrink-0 items-center gap-3 text-left transition-opacity hover:opacity-85"
         >
           <img
@@ -109,11 +119,8 @@ export function SiteNavbar({
           />
         </button>
 
-        {/* Desktop Nav Links */}
-        <nav
-          aria-label="Primary Navigation"
-          className="hidden items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface-2)] p-1 lg:flex"
-        >
+        {/* Desktop Nav Links (Clean flat links, no background chip) */}
+        <nav aria-label="Primary Navigation" className="hidden items-center gap-6 lg:flex">
           {navItems.map((item) => {
             const isActive = active === item.id;
             return (
@@ -121,22 +128,16 @@ export function SiteNavbar({
                 key={item.id}
                 type="button"
                 onClick={item.onClick}
-                className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all ${
+                className={`relative inline-flex items-center gap-1.5 py-2 text-xs font-semibold transition-colors ${
                   isActive
-                    ? "bg-[var(--brand)] text-white shadow-xs"
-                    : "text-[var(--fg-secondary)] hover:bg-[var(--surface)] hover:text-[var(--fg)]"
+                    ? "text-[var(--brand)] after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:rounded-full after:bg-[var(--brand)]"
+                    : "text-[var(--fg-secondary)] hover:text-[var(--fg)]"
                 }`}
               >
                 {item.icon}
                 <span>{item.label}</span>
                 {item.badge && (
-                  <span
-                    className={`rounded-full px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide ${
-                      isActive
-                        ? "bg-white/20 text-white"
-                        : "bg-amber-100 text-amber-800"
-                    }`}
-                  >
+                  <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-amber-800">
                     {item.badge}
                   </span>
                 )}
@@ -162,7 +163,7 @@ export function SiteNavbar({
       {/* Mobile Hamburger Drawer */}
       {mobileOpen && (
         <div className="border-t border-[var(--border)] bg-[var(--surface)] px-4 py-4 shadow-lg lg:hidden">
-          <nav aria-label="Mobile Navigation" className="flex flex-col gap-1.5">
+          <nav aria-label="Mobile Navigation" className="flex flex-col gap-1">
             {navItems.map((item) => {
               const isActive = active === item.id;
               return (
@@ -172,8 +173,8 @@ export function SiteNavbar({
                   onClick={() => handleMobileNav(item.onClick)}
                   className={`flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-semibold transition-colors ${
                     isActive
-                      ? "bg-[var(--brand)] text-white"
-                      : "bg-[var(--surface-2)] text-[var(--fg)] hover:bg-[var(--brand-soft)]"
+                      ? "text-[var(--brand)] bg-[var(--brand-soft)]"
+                      : "text-[var(--fg)] hover:bg-[var(--surface-2)]"
                   }`}
                 >
                   <span className="inline-flex items-center gap-2.5">
@@ -181,13 +182,7 @@ export function SiteNavbar({
                     {item.label}
                   </span>
                   {item.badge && (
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
-                        isActive
-                          ? "bg-white/20 text-white"
-                          : "bg-amber-100 text-amber-800"
-                      }`}
-                    >
+                    <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-800">
                       {item.badge}
                     </span>
                   )}

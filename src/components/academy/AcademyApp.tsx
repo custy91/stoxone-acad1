@@ -6,6 +6,7 @@ import { CheatSheetView } from "./CheatSheetView";
 import { CourseCatalogView } from "./CourseCatalogView";
 import { CoursePathView } from "./CoursePathView";
 import { GlossaryView } from "./GlossaryView";
+import { HomeView } from "./HomeView";
 import { MarketTalksView } from "./MarketTalksView";
 import { SlidePlayerView } from "./SlidePlayerView";
 import { NavSection, SiteNavbar } from "./SiteNavbar";
@@ -15,6 +16,7 @@ import { StoxPulseView } from "./StoxPulseView";
 import { StoxNewsView } from "../stoxnews/StoxNewsView";
 
 type RouteState =
+  | { kind: "home" }
   | { kind: "catalog" }
   | { kind: "map" }
   | { kind: "stoxpulse" }
@@ -28,10 +30,11 @@ type RouteState =
   | { kind: "glossary"; q: string };
 
 function parseLocation(): RouteState {
-  if (typeof window === "undefined") return { kind: "catalog" };
+  if (typeof window === "undefined") return { kind: "home" };
   const sp = new URLSearchParams(window.location.search);
   const view = sp.get("view");
   if (view === "glossary") return { kind: "glossary", q: sp.get("q") ?? "" };
+  if (view === "stoxlearn") return { kind: "catalog" };
   if (view === "stoxpulse") return { kind: "stoxpulse" };
   if (view === "stoxadvice") return { kind: "stoxadvice" };
   if (view === "stoxnews") return { kind: "stoxnews" };
@@ -42,7 +45,7 @@ function parseLocation(): RouteState {
   const mod = Number.isInteger(c) ? getModule(c) : undefined;
   if (!mod) {
     if (sp.get("course") === "fundamental-stock-finder") return { kind: "map" };
-    return { kind: "catalog" };
+    return { kind: "home" };
   }
 
   if (view === "notes") return { kind: "notes", c };
@@ -57,8 +60,11 @@ function parseLocation(): RouteState {
 function buildSearch(route: RouteState): string {
   const sp = new URLSearchParams();
   switch (route.kind) {
-    case "catalog":
+    case "home":
       return "";
+    case "catalog":
+      sp.set("view", "stoxlearn");
+      return `?${sp.toString()}`;
     case "map":
       sp.set("course", "fundamental-stock-finder");
       return `?${sp.toString()}`;
@@ -98,7 +104,7 @@ function buildSearch(route: RouteState): string {
 }
 
 export function AcademyApp() {
-  const [route, setRoute] = useState<RouteState>({ kind: "catalog" });
+  const [route, setRoute] = useState<RouteState>({ kind: "home" });
 
   useEffect(() => {
     setRoute(parseLocation());
@@ -120,7 +126,9 @@ export function AcademyApp() {
 
   const showNavbar = route.kind !== "slide" && route.kind !== "quiz";
   const activeNav: NavSection =
-    route.kind === "catalog" || route.kind === "map"
+    route.kind === "home"
+      ? "home"
+      : route.kind === "catalog" || route.kind === "map"
       ? "stoxlearn"
       : route.kind === "stoxpulse"
       ? "stoxpulse"
@@ -139,6 +147,7 @@ export function AcademyApp() {
       {showNavbar && (
         <SiteNavbar
           active={activeNav}
+          onGoHome={() => navigate({ kind: "home" })}
           onGoStoxPulse={() => navigate({ kind: "stoxpulse" })}
           onGoStoxTalks={() => navigate({ kind: "market-talks" })}
           onGoStoxLearn={() => navigate({ kind: "catalog" })}
@@ -162,6 +171,19 @@ export function AcademyApp() {
   );
 
   function renderView() {
+    if (route.kind === "home") {
+      return (
+        <HomeView
+          onGoStoxPulse={() => navigate({ kind: "stoxpulse" })}
+          onGoStoxTalks={() => navigate({ kind: "market-talks" })}
+          onGoStoxLearn={() => navigate({ kind: "catalog" })}
+          onGoStoxDna={() => navigate({ kind: "stoxdna" })}
+          onGoStoxAdvice={() => navigate({ kind: "stoxadvice" })}
+          onGoStoxNews={() => navigate({ kind: "stoxnews" })}
+        />
+      );
+    }
+
     if (route.kind === "stoxpulse") {
       return <StoxPulseView />;
     }

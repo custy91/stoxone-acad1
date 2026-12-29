@@ -396,9 +396,10 @@
         const secName = topSecs[idx].name;
         const secSizeCr = Math.max(100, (topSecs[idx].size || 1e11) / 1e7);
         const list = [...(d.inside || []), ...(d.movers || []), ...(d.laggards || [])];
+        (d.groups || []).forEach(g => { if (g.stocks) list.push(...g.stocks); });
         list.forEach(st => {
           if (!st || !st.sym) return;
-          const pct = Number(st.v ?? st.pct ?? 0);
+          const pct = Number((RANGE === "w1" ? (st.w1 ?? st.v ?? st.pct) : RANGE === "m1" ? (st.m1 ?? st.v ?? st.pct) : (st.v ?? st.pct)) ?? 0);
           const estVal = Math.max(50, Math.round((secSizeCr / Math.max(1, d.n || 10)) * 0.04 * (1 + Math.abs(pct) / 10)));
           stockMap[st.sym] = { sym: st.sym, name: st.name || st.sym, sector: secName, pct, value_cr: estVal };
         });
@@ -433,7 +434,8 @@
     const b = e.target.closest("[data-r]");
     if (!b) return;
     RANGE = b.dataset.r;
-    document.querySelectorAll("#sx-ranges .sx-rbtn").forEach(x => x.classList.toggle("on", x === b));
+    $("sx-ranges").querySelectorAll(".sx-rbtn").forEach(x => x.classList.toggle("on", x === b));
+    showSkel();
     load();
   });
 

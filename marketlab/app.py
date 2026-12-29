@@ -244,13 +244,13 @@ def sector_view(name, rng):
     groups = {}
     for r in rows:
         groups.setdefault(r["group"], []).append(r)
-    glist = [{"name": g, "n": len(v), "mid": r2(np.median([r["pct"] for r in v if r["pct"] is not None])), "above50": sum(r["above50"] for r in v),
+    glist = [{"name": g, "n": len(v), "mid": r2(np.median([r["pct"] for r in v if r["pct"] is not None] or [0])), "above50": sum(1 for r in v if r.get("above50")),
               "stocks": sorted(v, key=lambda r: -(r["mcap"] or 0))} for g, v in groups.items()]
     glist.sort(key=lambda g: -sum(r["mcap"] or 0 for r in g["stocks"]))
     if len(glist) > 6:     # small groups fold into one
         rest = [r for g in glist[5:] for r in g["stocks"]]
-        glist = glist[:5] + [{"name": "Other index members", "n": len(rest), "mid": r2(np.median([r["pct"] for r in rest])),
-                              "above50": sum(r["above50"] for r in rest), "stocks": rest}]
+        glist = glist[:5] + [{"name": "Other index members", "n": len(rest), "mid": r2(np.median([r["pct"] for r in rest if r["pct"] is not None] or [0])),
+                              "above50": sum(1 for r in rest if r.get("above50")), "stocks": rest}]
     ix = L.index_value(sec["index"])
     rk, vals = ranks_now("today")
     snaps = L.S["day"]["snaps"]

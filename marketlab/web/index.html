@@ -161,8 +161,6 @@ html.dark #lpm{--bg:#0a0c10;--bg2:#11141b;--ln:rgba(255,255,255,.1);--tx:#e8ebf1
 <div class="section" id="smart-host"></div>
 <div class="divider"></div>
 <div class="section" id="sector-host"></div>
-<div class="divider"></div>
-<div class="section" id="lab-host"></div>
 <script>
 async function mount(hostId, url) {
   const html = await (await fetch(url, {cache: "no-store"})).text();
@@ -339,7 +337,6 @@ window.RT = {};
   await mount("smart-host", "/smart.html");
   document.getElementById("boot").remove();
   await mount("sector-host", "/sector.html");
-  await mount("lab-host", "/lab.html");
 })();
 </script>
 </body>
