@@ -312,7 +312,7 @@ function parseScreenerHtml(html) {
       const d = new Date(yr, mon, 15);
       return { dateStr: `${my[1].slice(0, 3)} ${yr}`, ts: d.getTime() };
     }
-    const fy = txt.match(/(?:Financial Year|FY)\s*(\d{4})/i) || link.match(/(\d{4})/);
+    const fy = txt.match(/(?:Financial Year|FY|Annual Report)\s*(20\d{2})/i) || txt.match(/\b(20\d{2})\b/) || link.match(/\b(20\d{2})\b/);
     if (fy) {
       const yr = Number(fy[1]);
       return { dateStr: `FY ${yr}`, ts: new Date(yr, 2, 31).getTime() };
