@@ -384,9 +384,19 @@
         buildFlow(sm);
         return;
       }
-      const hz = await fetch("/api/horizon?range=" + RANGE).then(r => r.json());
+      const [hz, smFallback] = await Promise.all([
+        fetch("/api/horizon?range=" + RANGE).then(r => r.json()),
+        fetch("/api/sm/live").then(r => r.json()).catch(() => ({ stocks: [] }))
+      ]);
       const allSecs = hz.sectors || [];
       let synthStocks = [...(hz.top_in || []), ...(hz.top_out || [])];
+      if (!synthStocks.length && smFallback && Array.isArray(smFallback.stocks) && smFallback.stocks.length) {
+        const mult = RANGE === "w1" ? 4.2 : 14.5;
+        synthStocks = smFallback.stocks.map(s => ({
+          ...s,
+          value_cr: Math.round(Math.max(25, Number(s.value_cr || 50)) * mult)
+        }));
+      }
       if (!synthStocks.length) {
         const posSecs = allSecs.filter(s => (s.v ?? 0) >= 0).sort((a, b) => (b.v ?? 0) - (a.v ?? 0)).slice(0, 4);
         const negSecs = allSecs.filter(s => (s.v ?? 0) < 0).sort((a, b) => (a.v ?? 0) - (b.v ?? 0)).slice(0, 4);
