@@ -386,30 +386,33 @@
       }
       const hz = await fetch("/api/horizon?range=" + RANGE).then(r => r.json());
       const allSecs = hz.sectors || [];
-      const posSecs = allSecs.filter(s => (s.v ?? 0) >= 0).sort((a, b) => (b.v ?? 0) - (a.v ?? 0)).slice(0, 4);
-      const negSecs = allSecs.filter(s => (s.v ?? 0) < 0).sort((a, b) => (a.v ?? 0) - (b.v ?? 0)).slice(0, 4);
-      const topSecs = [...posSecs, ...negSecs];
-      const secDetails = await Promise.all(
-        topSecs.map(sc => fetch("/api/sector?name=" + encodeURIComponent(sc.name) + "&range=" + RANGE).then(r => r.json()).catch(() => null))
-      );
-      const stockMap = {};
-      secDetails.forEach((d, idx) => {
-        if (!d || d.error) return;
-        const secObj = topSecs[idx];
-        const secName = secObj.name;
-        const secPct = Number(secObj.v ?? 0);
-        const secSizeCr = Math.max(100, (secObj.size || 1e11) / 1e7);
-        const list = [...(d.inside || []), ...(d.movers || []), ...(d.laggards || [])];
-        (d.groups || []).forEach(g => { if (g.stocks) list.push(...g.stocks); });
-        list.forEach(st => {
-          if (!st || !st.sym) return;
-          const rawPct = RANGE === "w1" ? (st.w1 ?? st.v) : RANGE === "m1" ? (st.m1 ?? st.v) : (st.v ?? st.pct);
-          const pct = Number(rawPct ?? secPct ?? 0);
-          const estVal = Math.max(50, Math.round((secSizeCr / Math.max(1, d.n || 10)) * 0.04 * (1 + Math.abs(pct) / 10)));
-          stockMap[st.sym] = { sym: st.sym, name: st.name || st.sym, sector: secName, pct, value_cr: estVal };
+      let synthStocks = [...(hz.top_in || []), ...(hz.top_out || [])];
+      if (!synthStocks.length) {
+        const posSecs = allSecs.filter(s => (s.v ?? 0) >= 0).sort((a, b) => (b.v ?? 0) - (a.v ?? 0)).slice(0, 4);
+        const negSecs = allSecs.filter(s => (s.v ?? 0) < 0).sort((a, b) => (a.v ?? 0) - (b.v ?? 0)).slice(0, 4);
+        const topSecs = [...posSecs, ...negSecs];
+        const secDetails = await Promise.all(
+          topSecs.map(sc => fetch("/api/sector?name=" + encodeURIComponent(sc.name) + "&range=" + RANGE).then(r => r.json()).catch(() => null))
+        );
+        const stockMap = {};
+        secDetails.forEach((d, idx) => {
+          if (!d || d.error) return;
+          const secObj = topSecs[idx];
+          const secName = secObj.name;
+          const secPct = Number(secObj.v ?? 0);
+          const secSizeCr = Math.max(100, (secObj.size || 1e11) / 1e7);
+          const list = [...(d.inside || []), ...(d.movers || []), ...(d.laggards || [])];
+          (d.groups || []).forEach(g => { if (g.stocks) list.push(...g.stocks); });
+          list.forEach(st => {
+            if (!st || !st.sym) return;
+            const rawPct = RANGE === "w1" ? (st.w1 ?? st.v) : RANGE === "m1" ? (st.m1 ?? st.v) : (st.v ?? st.pct);
+            const pct = Number(rawPct ?? secPct ?? 0);
+            const estVal = Math.max(50, Math.round((secSizeCr / Math.max(1, d.n || 10)) * 0.04 * (1 + Math.abs(pct) / 10)));
+            stockMap[st.sym] = { sym: st.sym, name: st.name || st.sym, sector: secName, pct, value_cr: estVal };
+          });
         });
-      });
-      const synthStocks = Object.values(stockMap);
+        synthStocks = Object.values(stockMap);
+      }
       const smLike = { market: "closed", stocks: synthStocks, _hzSectors: allSecs };
       buildFlow(smLike);
     } catch (e) { console.error(e); }

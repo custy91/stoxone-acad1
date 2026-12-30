@@ -215,8 +215,28 @@ def horizon(rng):
         c = n.iloc[-60:]
         dates = [str(d.date()) for d in c.index]
         chart = {"dates": dates, "a": [r2(x) for x in c], "pins": pins(mk + news, dates)}
+    top_in, top_out = [], []
+    if rng != "today":
+        hor_stocks = []
+        for s, c in U.U["cls"].items():
+            st = U.stats(s)
+            pv = st.get(rng)
+            if pv is None:
+                continue
+            mcap = c.get("mcap") or (L.S["stocks"].get(s) or {}).get("ffmc") or 1e10
+            val_cr = max(25, round((mcap / 1e7) * 0.006 * (1 + min(25, abs(pv)) / 4)))
+            hor_stocks.append({
+                "sym": s,
+                "name": c.get("name") or s,
+                "sector": c.get("sector") or "Other",
+                "pct": r2(pv),
+                "value_cr": val_cr,
+            })
+        top_in = sorted([x for x in hor_stocks if (x["pct"] or 0) > 0], key=lambda x: -x["value_cr"])[:12]
+        top_out = sorted([x for x in hor_stocks if (x["pct"] or 0) < 0], key=lambda x: -x["value_cr"])[:12]
     return {"range": rng, "nifty": {"v": r2(nifty_move(rng)), "last": L.index_value("NIFTY 50").get("last")}, "sectors": secs, "groups": U.GROUPS,
             "climb": climb, "themes": themes() if rng == "today" else [], "news": news[:14], "chart": chart,
+            "top_in": top_in, "top_out": top_out,
             "snaps": [{"m": s["m"], "nifty": s["nifty"]} for s in snaps]}
 
 
