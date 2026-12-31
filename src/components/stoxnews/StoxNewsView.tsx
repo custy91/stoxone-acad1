@@ -96,7 +96,8 @@ export function StoxNewsView({ onOpenStoxDna }: Props) {
   const [filterSentiment, setFilterSentiment] = useState("ALL");
   const [filterImpact, setFilterImpact] = useState("ALL");
   const [filterDate, setFilterDate] = useState("");
-  const [feedPage, setFeedPage] = useState(1);
+  const [feedVisibleCount, setFeedVisibleCount] = useState(FEED_PAGE_SIZE);
+  const [overviewVisibleCount, setOverviewVisibleCount] = useState(FEED_PAGE_SIZE);
 
   // Radar filters
   const [radarRange, setRadarRange] = useState<"tomorrow" | "7days">("tomorrow");
@@ -137,7 +138,7 @@ export function StoxNewsView({ onOpenStoxDna }: Props) {
         await fetch("/api/stoxnews/refresh", { method: "POST" });
       }
       const [feedRes, secRes, radRes, pollRes] = await Promise.all([
-        fetch("/api/stoxnews/feed?limit=50"),
+        fetch("/api/stoxnews/feed?limit=150"),
         fetch("/api/stoxnews/sectors"),
         fetch("/api/stoxnews/radar"),
         fetch("/api/stoxnews/polls"),
@@ -265,12 +266,9 @@ export function StoxNewsView({ onOpenStoxDna }: Props) {
     sortBy,
   ]);
 
-  const totalFeedPages = Math.max(1, Math.ceil(filteredArticles.length / FEED_PAGE_SIZE));
-  const safeFeedPage = Math.min(feedPage, totalFeedPages);
-  const pagedArticles = useMemo(() => {
-    const start = (safeFeedPage - 1) * FEED_PAGE_SIZE;
-    return filteredArticles.slice(start, start + FEED_PAGE_SIZE);
-  }, [filteredArticles, safeFeedPage]);
+  const visibleArticles = useMemo(() => {
+    return filteredArticles.slice(0, feedVisibleCount);
+  }, [filteredArticles, feedVisibleCount]);
 
   // Personalized feed scoring
   const personalizedArticles = useMemo(() => {
@@ -512,7 +510,7 @@ export function StoxNewsView({ onOpenStoxDna }: Props) {
                 type="button"
                 onClick={() => {
                   setNav(it.id);
-                  setFeedPage(1);
+                  setFeedVisibleCount(FEED_PAGE_SIZE);
                 }}
                 className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold transition-colors ${
                   nav === it.id
@@ -655,7 +653,10 @@ export function StoxNewsView({ onOpenStoxDna }: Props) {
                       <button
                         key={cat}
                         type="button"
-                        onClick={() => setOverviewCategory(cat)}
+                        onClick={() => {
+                          setOverviewCategory(cat);
+                          setOverviewVisibleCount(FEED_PAGE_SIZE);
+                        }}
                         className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
                           overviewCategory === cat
                             ? "bg-[var(--brand)] text-white"
@@ -680,7 +681,22 @@ export function StoxNewsView({ onOpenStoxDna }: Props) {
                           </div>
                         );
                       }
-                      return ovList.slice(0, 6).map((a) => renderNewsCard(a));
+                      return (
+                        <>
+                          {ovList.slice(0, overviewVisibleCount).map((a) => renderNewsCard(a))}
+                          {overviewVisibleCount < ovList.length && (
+                            <div className="flex flex-col items-center gap-1.5 pt-2">
+                              <button
+                                type="button"
+                                onClick={() => setOverviewVisibleCount((c) => c + FEED_PAGE_SIZE)}
+                                className="cursor-pointer rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] px-5 py-2.5 text-xs font-bold text-[var(--fg)] shadow-sm transition-colors hover:border-[var(--brand)] hover:text-[var(--brand)]"
+                              >
+                                Load More News ({ovList.length - overviewVisibleCount} more)
+                              </button>
+                            </div>
+                          )}
+                        </>
+                      );
                     })()}
                   </div>
                 </div>
@@ -699,7 +715,7 @@ export function StoxNewsView({ onOpenStoxDna }: Props) {
                           value={searchQ}
                           onChange={(e) => {
                             setSearchQ(e.target.value);
-                            setFeedPage(1);
+                            setFeedVisibleCount(FEED_PAGE_SIZE);
                           }}
                           placeholder="Search company, NSE ticker, sector, or keyword..."
                           className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--surface-2)] py-2 pr-3 pl-8 text-xs text-[var(--fg)] focus:border-[var(--brand)] focus:outline-none"
@@ -721,7 +737,7 @@ export function StoxNewsView({ onOpenStoxDna }: Props) {
                         value={filterCat}
                         onChange={(e) => {
                           setFilterCat(e.target.value);
-                          setFeedPage(1);
+                          setFeedVisibleCount(FEED_PAGE_SIZE);
                         }}
                         className="rounded-lg border border-[var(--border-strong)] bg-[var(--surface-2)] px-2.5 py-1.5 text-xs"
                       >
@@ -737,7 +753,7 @@ export function StoxNewsView({ onOpenStoxDna }: Props) {
                         value={filterSector}
                         onChange={(e) => {
                           setFilterSector(e.target.value);
-                          setFeedPage(1);
+                          setFeedVisibleCount(FEED_PAGE_SIZE);
                         }}
                         className="rounded-lg border border-[var(--border-strong)] bg-[var(--surface-2)] px-2.5 py-1.5 text-xs"
                       >
@@ -753,7 +769,7 @@ export function StoxNewsView({ onOpenStoxDna }: Props) {
                         value={filterSentiment}
                         onChange={(e) => {
                           setFilterSentiment(e.target.value);
-                          setFeedPage(1);
+                          setFeedVisibleCount(FEED_PAGE_SIZE);
                         }}
                         className="rounded-lg border border-[var(--border-strong)] bg-[var(--surface-2)] px-2.5 py-1.5 text-xs"
                       >
@@ -768,7 +784,7 @@ export function StoxNewsView({ onOpenStoxDna }: Props) {
                         value={filterImpact}
                         onChange={(e) => {
                           setFilterImpact(e.target.value);
-                          setFeedPage(1);
+                          setFeedVisibleCount(FEED_PAGE_SIZE);
                         }}
                         className="rounded-lg border border-[var(--border-strong)] bg-[var(--surface-2)] px-2.5 py-1.5 text-xs"
                       >
@@ -783,7 +799,7 @@ export function StoxNewsView({ onOpenStoxDna }: Props) {
                         value={filterDate}
                         onChange={(e) => {
                           setFilterDate(e.target.value);
-                          setFeedPage(1);
+                          setFeedVisibleCount(FEED_PAGE_SIZE);
                         }}
                         aria-label="Filter by date"
                         className="rounded-lg border border-[var(--border-strong)] bg-[var(--surface-2)] px-2.5 py-1.5 text-xs"
@@ -791,7 +807,7 @@ export function StoxNewsView({ onOpenStoxDna }: Props) {
                     </div>
                   </div>
 
-                  {pagedArticles.length === 0 ? (
+                  {visibleArticles.length === 0 ? (
                     <div className="rounded-2xl border border-[var(--border-strong)] bg-[var(--surface)] p-8 text-center text-sm text-[var(--fg-muted)]">
                       {nav === "saved"
                         ? "You haven't saved any articles yet. Click the bookmark icon on any news card to save it here."
@@ -799,34 +815,26 @@ export function StoxNewsView({ onOpenStoxDna }: Props) {
                     </div>
                   ) : (
                     <div className="flex flex-col gap-3">
-                      {pagedArticles.map((a) => renderNewsCard(a))}
+                      {visibleArticles.map((a) => renderNewsCard(a))}
                     </div>
                   )}
 
-                  {/* Pagination */}
-                  {totalFeedPages > 1 && (
-                    <div className="flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-2.5 text-xs">
-                      <span className="text-[var(--fg-muted)]">
-                        Page <strong>{safeFeedPage}</strong> of <strong>{totalFeedPages}</strong> ({filteredArticles.length} items)
+                  {/* Load More */}
+                  {filteredArticles.length > 0 && (
+                    <div className="flex flex-col items-center gap-2 pt-1">
+                      <span className="text-[11px] text-[var(--fg-muted)]">
+                        Showing <strong>{visibleArticles.length}</strong> of{" "}
+                        <strong>{filteredArticles.length}</strong> news articles
                       </span>
-                      <div className="flex gap-2">
+                      {feedVisibleCount < filteredArticles.length && (
                         <button
                           type="button"
-                          disabled={safeFeedPage <= 1}
-                          onClick={() => setFeedPage((p) => Math.max(1, p - 1))}
-                          className="rounded-lg border border-[var(--border-strong)] px-3 py-1 font-semibold disabled:opacity-40"
+                          onClick={() => setFeedVisibleCount((c) => c + FEED_PAGE_SIZE)}
+                          className="cursor-pointer rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] px-5 py-2.5 text-xs font-bold text-[var(--fg)] shadow-sm transition-colors hover:border-[var(--brand)] hover:text-[var(--brand)]"
                         >
-                          Prev
+                          Load More News ({filteredArticles.length - feedVisibleCount} more)
                         </button>
-                        <button
-                          type="button"
-                          disabled={safeFeedPage >= totalFeedPages}
-                          onClick={() => setFeedPage((p) => Math.min(totalFeedPages, p + 1))}
-                          className="rounded-lg border border-[var(--border-strong)] px-3 py-1 font-semibold disabled:opacity-40"
-                        >
-                          Next
-                        </button>
-                      </div>
+                      )}
                     </div>
                   )}
                 </div>
