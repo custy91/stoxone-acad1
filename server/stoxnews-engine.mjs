@@ -1,12 +1,25 @@
-// StoxNews AI Intelligence & Market Data Engine (Zero-dependency Node ESM)
+// StoxNews AI Intelligence & Market Data Engine (SQLite + Background Collector)
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+let DatabaseSync = null;
+try {
+  ({ DatabaseSync } = require("node:sqlite"));
+} catch {
+  DatabaseSync = null;
+}
 
 const DATA_DIR =
   process.env.STOXNEWS_DATA_DIR ||
   (fs.existsSync("/srv/data") ? "/srv/data" : path.resolve("/tmp", "stoxnews-data"));
 const DB_FILE = path.join(DATA_DIR, "stoxnews-db.json");
+const SQLITE_FILE = path.join(DATA_DIR, "stoxnews.sqlite");
+let sqliteConn = null;
+let memDbCache = null;
+let activeCollectPromise = null;
 const UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
 
@@ -287,72 +300,152 @@ function jaccardSimilarity(a, b) {
   return inter / (sa.size + sb.size - inter);
 }
 
+function getDefaultDbState() {
+  const todayIst = formatIstDate();
+  return {
+    config: {
+      aiEnabled: true,
+      lowImpactMax: 39,
+      highImpactMin: 70,
+      lastCollectedAt: null,
+      pubDateFixedV2: true,
+      totalRuns: 0,
+      failedRuns: 0,
+    },
+    articles: [],
+    polls: [
+      {
+        id: `poll-daily-${todayIst}`,
+        date: todayIst,
+        question: "What is your market outlook for the next trading session?",
+        pollType: "daily_outlook",
+        isActive: true,
+        options: [
+          { id: "bullish", label: "Bullish", votes: 42 },
+          { id: "bearish", label: "Bearish", votes: 19 },
+          { id: "sideways", label: "Sideways", votes: 27 },
+        ],
+        voters: {},
+      },
+      {
+        id: "poll-sector-focus",
+        date: todayIst,
+        question: "Which sector has the strongest business outlook this week?",
+        pollType: "sector_outlook",
+        isActive: true,
+        options: [
+          { id: "banking", label: "Banking & Finance", votes: 34 },
+          { id: "defence", label: "Defence & Railways", votes: 29 },
+          { id: "it", label: "IT & Digital", votes: 18 },
+          { id: "pharma", label: "Healthcare & Pharma", votes: 15 },
+        ],
+        voters: {},
+      },
+    ],
+    briefings: {},
+    wrapped: {},
+    analytics: {
+      views: 0,
+      shares: 0,
+      fundamentalClicks: 0,
+      dailyActiveClients: [],
+    },
+    adminLogs: [],
+  };
+}
+
+function getSqlite() {
+  if (!DatabaseSync) return null;
+  if (sqliteConn) return sqliteConn;
+  if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+  sqliteConn = new DatabaseSync(SQLITE_FILE);
+  sqliteConn.exec(`
+    CREATE TABLE IF NOT EXISTS articles (
+      id TEXT PRIMARY KEY,
+      external_hash TEXT UNIQUE,
+      published_at TEXT NOT NULL,
+      payload_json TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_sn_articles_pub ON articles (published_at DESC);
+    CREATE TABLE IF NOT EXISTS kv_store (
+      k TEXT PRIMARY KEY,
+      v TEXT NOT NULL
+    );
+  `);
+  return sqliteConn;
+}
+
 function ensureDb() {
+  if (memDbCache) return memDbCache;
   if (!fs.existsSync(DATA_DIR)) {
     fs.mkdirSync(DATA_DIR, { recursive: true });
   }
-  if (!fs.existsSync(DB_FILE)) {
-    const todayIst = formatIstDate();
-    const initial = {
-      config: {
-        aiEnabled: true,
-        lowImpactMax: 39,
-        highImpactMin: 70,
-        lastCollectedAt: null,
-        totalRuns: 0,
-        failedRuns: 0,
-      },
-      articles: [],
-      polls: [
-        {
-          id: `poll-daily-${todayIst}`,
-          date: todayIst,
-          question: "What is your market outlook for the next trading session?",
-          pollType: "daily_outlook",
-          isActive: true,
-          options: [
-            { id: "bullish", label: "Bullish", votes: 42 },
-            { id: "bearish", label: "Bearish", votes: 19 },
-            { id: "sideways", label: "Sideways", votes: 27 },
-          ],
-          voters: {},
-        },
-        {
-          id: "poll-sector-focus",
-          date: todayIst,
-          question: "Which sector has the strongest business outlook this week?",
-          pollType: "sector_outlook",
-          isActive: true,
-          options: [
-            { id: "banking", label: "Banking & Finance", votes: 34 },
-            { id: "defence", label: "Defence & Railways", votes: 29 },
-            { id: "it", label: "IT & Digital", votes: 18 },
-            { id: "pharma", label: "Healthcare & Pharma", votes: 15 },
-          ],
-          voters: {},
-        },
-      ],
-      briefings: {},
-      wrapped: {},
-      analytics: {
-        views: 0,
-        shares: 0,
-        fundamentalClicks: 0,
-        dailyActiveClients: [],
-      },
-      adminLogs: [],
+  const sq = getSqlite();
+  if (sq) {
+    const def = getDefaultDbState();
+    const kvRows = sq.prepare("SELECT k, v FROM kv_store").all();
+    if (kvRows.length === 0) {
+      // Seed SQLite (migrating from JSON if present)
+      let seed = def;
+      if (fs.existsSync(DB_FILE)) {
+        try { seed = { ...def, ...JSON.parse(fs.readFileSync(DB_FILE, "utf-8")) }; } catch {}
+      }
+      memDbCache = seed;
+      saveDb(seed);
+      return memDbCache;
+    }
+    const kv = Object.fromEntries(kvRows.map((r) => [r.k, JSON.parse(r.v)]));
+    const artRows = sq.prepare("SELECT payload_json FROM articles ORDER BY published_at DESC LIMIT 250").all();
+    memDbCache = {
+      config: kv.config || def.config,
+      articles: artRows.map((r) => JSON.parse(r.payload_json)),
+      polls: kv.polls || def.polls,
+      briefings: kv.briefings || {},
+      wrapped: kv.wrapped || {},
+      analytics: kv.analytics || def.analytics,
+      adminLogs: kv.adminLogs || [],
     };
+    return memDbCache;
+  }
+
+  if (!fs.existsSync(DB_FILE)) {
+    const initial = getDefaultDbState();
     fs.writeFileSync(DB_FILE, JSON.stringify(initial, null, 2));
-    return initial;
+    memDbCache = initial;
+    return memDbCache;
   }
   try {
-    return JSON.parse(fs.readFileSync(DB_FILE, "utf-8"));
+    memDbCache = JSON.parse(fs.readFileSync(DB_FILE, "utf-8"));
+    return memDbCache;
   } catch {
     return null;
   }
 }
 
 function saveDb(db) {
+  memDbCache = db;
+  const sq = getSqlite();
+  if (sq) {
+    try {
+      sq.exec("BEGIN");
+      const upKv = sq.prepare("INSERT OR REPLACE INTO kv_store (k, v) VALUES (?, ?)");
+      for (const key of ["config", "polls", "briefings", "wrapped", "analytics", "adminLogs"]) {
+        upKv.run(key, JSON.stringify(db[key]));
+      }
+      sq.exec("DELETE FROM articles");
+      const insArt = sq.prepare(
+        "INSERT OR REPLACE INTO articles (id, external_hash, published_at, payload_json) VALUES (?, ?, ?, ?)"
+      );
+      for (const a of (db.articles || []).slice(0, 250)) {
+        insArt.run(a.id, a.externalHash || a.id, a.publishedAt, JSON.stringify(a));
+      }
+      sq.exec("COMMIT");
+      return;
+    } catch (e) {
+      try { sq.exec("ROLLBACK"); } catch {}
+      console.error("StoxNews SQLite save error:", e?.message);
+    }
+  }
   try {
     if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
     const tmp = `${DB_FILE}.tmp`;
@@ -542,6 +635,29 @@ function parseRssItems(xml, hintCategory, defaultSource = "Financial Press") {
   return items;
 }
 
+export function triggerBackgroundCollect(force = false) {
+  if (activeCollectPromise) return activeCollectPromise;
+  activeCollectPromise = collectAndProcessNews(force)
+    .catch(() => {})
+    .finally(() => {
+      activeCollectPromise = null;
+    });
+  return activeCollectPromise;
+}
+
+export async function getDbInstant() {
+  const db = ensureDb();
+  if (!db) throw new Error("Failed to initialize StoxNews DB");
+  if (!db.config.pubDateFixedV2 || db.articles.length === 0) {
+    return await collectAndProcessNews(true);
+  }
+  const lastTs = db.config.lastCollectedAt ? new Date(db.config.lastCollectedAt).getTime() : 0;
+  if (Date.now() - lastTs > 3 * 60 * 1000) {
+    void triggerBackgroundCollect(false);
+  }
+  return db;
+}
+
 export async function collectAndProcessNews(force = false) {
   const db = ensureDb();
   if (!db) throw new Error("Failed to initialize StoxNews DB");
@@ -556,7 +672,7 @@ export async function collectAndProcessNews(force = false) {
   }
 
   const lastTs = db.config.lastCollectedAt ? new Date(db.config.lastCollectedAt).getTime() : 0;
-  if (!force && db.articles.length >= 10 && Date.now() - lastTs < 10 * 60 * 1000) {
+  if (!force && db.articles.length >= 10 && Date.now() - lastTs < 3 * 60 * 1000) {
     return db;
   }
 
@@ -790,7 +906,7 @@ export async function getMarketSnapshot(targetDate = "") {
 }
 
 export async function getSectorImpact(tradingDate = "") {
-  const db = await collectAndProcessNews(false);
+  const db = await getDbInstant();
   let published = db.articles.filter((a) => a.status === "published" && isTradingDay(getArticleIstDate(a.publishedAt)));
   if (tradingDate && tradingDate !== "ALL") {
     const exact = published.filter((a) => getArticleIstDate(a.publishedAt) === tradingDate);
@@ -834,7 +950,7 @@ export async function getSectorImpact(tradingDate = "") {
 }
 
 export async function getRadarEvents() {
-  const db = await collectAndProcessNews(false);
+  const db = await getDbInstant();
   const nextSession = getNextTradingSessionDate();
   const baseDate = new Date(`${nextSession}T00:00:00+05:30`);
 
@@ -904,7 +1020,7 @@ export async function getRadarEvents() {
 }
 
 export async function generateBriefingSlot(slot, requestedDate = "") {
-  const db = await collectAndProcessNews(false);
+  const db = await getDbInstant();
   const recentTradingSessions = getRecentTradingSessions(10);
   const activeTradingDate =
     requestedDate && isTradingDay(requestedDate) ? requestedDate : getLastTradingSessionDate();
@@ -966,7 +1082,7 @@ export async function generateBriefingSlot(slot, requestedDate = "") {
 }
 
 export async function getMarketWrapped(requestedDate = "") {
-  const db = await collectAndProcessNews(false);
+  const db = await getDbInstant();
   const recentTradingSessions = getRecentTradingSessions(10);
   const activeTradingDate =
     requestedDate && isTradingDay(requestedDate) ? requestedDate : getLastTradingSessionDate();
@@ -1044,7 +1160,10 @@ export async function handleStoxNewsApi(u, req, readBodyFn) {
   const p = u.pathname;
 
   if (p === "/api/stoxnews/feed") {
-    const db = await collectAndProcessNews(u.searchParams.get("refresh") === "1");
+    const db =
+      u.searchParams.get("refresh") === "1"
+        ? await collectAndProcessNews(true)
+        : await getDbInstant();
     const includePending = u.searchParams.get("includePending") === "1";
     const cat = u.searchParams.get("category") || "";
     const sector = u.searchParams.get("sector") || "";
@@ -1233,7 +1352,7 @@ export async function handleStoxNewsApi(u, req, readBodyFn) {
   }
 
   if (p === "/api/stoxnews/admin/overview") {
-    const db = await collectAndProcessNews(false);
+    const db = await getDbInstant();
     const total = db.articles.length;
     const published = db.articles.filter((a) => a.status === "published").length;
     const pending = db.articles.filter((a) => a.status === "pending" || a.verificationStatus === "needs_editorial_review").length;
@@ -1316,13 +1435,16 @@ export async function handleStoxNewsApi(u, req, readBodyFn) {
   return null;
 }
 
-// Background IST Daily Engagement Scheduler (runs every 5 min)
+// Background IST Daily Engagement Scheduler (runs immediately on boot + every 3 min)
 export function startStoxNewsScheduler() {
+  setTimeout(() => {
+    void triggerBackgroundCollect(true);
+  }, 1000);
   setInterval(async () => {
     try {
       const ist = getIstNow();
       const hhmm = ist.getHours() * 100 + ist.getMinutes();
-      await collectAndProcessNews(false);
+      await triggerBackgroundCollect(false);
       if (hhmm >= 830 && hhmm < 840) await generateBriefingSlot("morning");
       if (hhmm >= 1230 && hhmm < 1240) await generateBriefingSlot("midday");
       if (hhmm >= 1600 && hhmm < 1610) {
@@ -1333,5 +1455,5 @@ export function startStoxNewsScheduler() {
     } catch {
       // keep scheduler resilient
     }
-  }, 5 * 60 * 1000);
+  }, 3 * 60 * 1000);
 }
