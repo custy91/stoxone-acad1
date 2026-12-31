@@ -113,8 +113,25 @@ export function StoxNewsView({ onOpenStoxDna }: Props) {
   const { prefs, toggleInList, markRead } = useStoxNewsPrefs();
 
   const loadCoreData = useCallback(async (forceRefresh = false) => {
+    // Hydrate from localStorage immediately so news & original timestamps persist across refreshes
+    if (!forceRefresh && typeof window !== "undefined") {
+      try {
+        const cachedRaw = window.localStorage.getItem("stoxnews-feed-cache-v1");
+        if (cachedRaw) {
+          const cached = JSON.parse(cachedRaw);
+          if (Array.isArray(cached.items) && cached.items.length > 0) {
+            setArticles(cached.items);
+            if (Array.isArray(cached.categories)) setCategories(cached.categories);
+            if (Array.isArray(cached.sectors)) setSectorsList(cached.sectors);
+            setLoadingFeed(false);
+          }
+        }
+      } catch {
+        // ignore
+      }
+    }
     if (forceRefresh) setRefreshing(true);
-    else setLoadingFeed(true);
+    else setLoadingFeed((prev) => prev);
     try {
       if (forceRefresh) {
         await fetch("/api/stoxnews/refresh", { method: "POST" });
@@ -127,9 +144,18 @@ export function StoxNewsView({ onOpenStoxDna }: Props) {
       ]);
       if (feedRes.ok) {
         const f = await feedRes.json();
-        setArticles(f.items || []);
+        const items = f.items || [];
+        setArticles(items);
         setCategories(f.categories || []);
         setSectorsList(f.sectors || []);
+        try {
+          window.localStorage.setItem(
+            "stoxnews-feed-cache-v1",
+            JSON.stringify({ items, categories: f.categories || [], sectors: f.sectors || [], savedAt: Date.now() })
+          );
+        } catch {
+          // ignore
+        }
       }
       if (secRes.ok) {
         const s = await secRes.json();

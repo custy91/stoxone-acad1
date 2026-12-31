@@ -216,9 +216,10 @@ window.RT = {};
     return d;
   };
   const CRED_KEY = "ml-broker-creds-v1";
+  const LAST_KEY = "ml-last-broker";
   const loadCreds = () => { try { return JSON.parse(localStorage.getItem(CRED_KEY) || "{}"); } catch (e) { return {}; } };
-  const saveCred = (id, obj) => { try { const c = loadCreds(); c[id] = obj; localStorage.setItem(CRED_KEY, JSON.stringify(c)); } catch (e) {} };
-  const delCred = (id) => { try { const c = loadCreds(); delete c[id]; localStorage.setItem(CRED_KEY, JSON.stringify(c)); } catch (e) {} };
+  const saveCred = (id, obj) => { try { const c = loadCreds(); c[id] = { ...(c[id] || {}), ...obj, broker: id }; localStorage.setItem(CRED_KEY, JSON.stringify(c)); localStorage.setItem(LAST_KEY, id); } catch (e) {} };
+  const delCred = (id) => { try { const c = loadCreds(); delete c[id]; localStorage.setItem(CRED_KEY, JSON.stringify(c)); if (localStorage.getItem(LAST_KEY) === id) localStorage.removeItem(LAST_KEY); } catch (e) {} };
   let S = null, BR = [], sel = null, shown = "", autoSynced = false;
   const bro = id => BR.find(b => b.id === id);
   const say = (t, ok) => { const e = $("lpmsg"); if (e) { e.className = "msg " + (ok ? "ok" : "err"); e.textContent = t; } };
@@ -248,9 +249,13 @@ window.RT = {};
     if (m.classList.contains("on")) { list(); detail(); }
   }
   function list() {
-    const on = S && isOn(S), logo = b => `<span class="lg" style="background:${b.color}">${esc(b.name[0])}</span>`;
+    const on = S && isOn(S), creds = loadCreds(), logo = b => `<span class="lg" style="background:${b.color}">${esc(b.name[0])}</span>`;
     $("lplist").innerHTML = (on ? "" : `<button class="it ${sel === "free" ? "on" : ""}" data-b="free" type="button"><span class="lg" style="background:#64748b">F</span><span>Free data<small>No account needed</small></span>${S && S.mode === "free" ? '<span class="tk">In use</span>' : ""}</button><div class="sep"></div>`)
-      + BR.map(b => `<button class="it ${sel === b.id ? "on" : ""}" data-b="${b.id}" type="button">${logo(b)}<span>${esc(b.name)}<small>${b.free ? "Free API" : b.free === false ? esc(b.cost.split(" (")[0]) : "See current plan"}</small></span>${S && S.mode === b.id ? '<span class="tk">In use</span>' : S && S.saved.includes(b.id) ? '<span class="tk">Saved</span>' : ""}</button>`).join("");
+      + BR.map(b => {
+        const hasLocal = !!(creds[b.id] && Object.keys(creds[b.id]).some(k => k !== "broker" && creds[b.id][k]));
+        const tag = S && S.mode === b.id ? '<span class="tk">In use</span>' : (S && S.saved.includes(b.id)) || hasLocal ? '<span class="tk">Saved</span>' : "";
+        return `<button class="it ${sel === b.id ? "on" : ""}" data-b="${b.id}" type="button">${logo(b)}<span>${esc(b.name)}<small>${b.free ? "Free API" : b.free === false ? esc(b.cost.split(" (")[0]) : "See current plan"}</small></span>${tag}</button>`;
+      }).join("");
   }
   function detail() {
     const b = bro(sel), s = S || {mode: "free", saved: []}, used = s.mode === sel, has = s.saved.includes(sel);
@@ -288,16 +293,21 @@ window.RT = {};
   async function refresh() {
     try {
       const s = await (await fetch("/api/rt/status", {cache: "no-store"})).json();
-      if (!autoSynced && s && s.mode === "free" && !s.has_keys) {
+      if (!autoSynced && s && !s.has_keys) {
         autoSynced = true;
         const creds = loadCreds();
-        const savedIds = Object.keys(creds);
-        if (savedIds.length && localStorage.getItem("ml-api-on") === "1") {
-          try {
-            const synced = await post("/api/rt/keys", creds[savedIds[0]]);
-            draw(synced);
-            return;
-          } catch (e) {}
+        const prefId = localStorage.getItem(LAST_KEY);
+        const targetId = (prefId && creds[prefId]) ? prefId : Object.keys(creds)[0];
+        if (targetId && creds[targetId]) {
+          const payload = creds[targetId];
+          const hasAnyVal = Object.keys(payload).some(k => k !== "broker" && String(payload[k] || "").trim());
+          if (hasAnyVal) {
+            try {
+              const synced = await post("/api/rt/keys", payload);
+              draw(synced);
+              return;
+            } catch (e) {}
+          }
         }
       }
       draw(s);
@@ -343,6 +353,15 @@ window.RT = {};
       if (d.dataset.do === "forget" && confirm(`Delete your ${nm} keys from this browser and server?`)) { delCred(id); draw(await post("/api/rt/forget", {broker: id})); say(`Your ${nm} keys were deleted.`, true); }
       if (d.dataset.do === "paste") { draw(await post("/api/rt/code", {broker: id, url: $("lppaste").value})); say(`${nm} is connected. Live prices start in a few seconds.`, true); }
     } catch (x) { say(x.message, false); }
+  });
+  m.addEventListener("input", e => {
+    const inp = e.target;
+    if (!inp || !inp.name || !sel || sel === "free") return;
+    const f = $("lpform");
+    if (!f) return;
+    const obj = {};
+    f.querySelectorAll("input[name]").forEach(el => { if (el.value) obj[el.name] = el.value; });
+    saveCred(sel, obj);
   });
   document.addEventListener("keydown", e => { if (e.key === "Escape") m.classList.remove("on"); });
   m.addEventListener("submit", async e => {

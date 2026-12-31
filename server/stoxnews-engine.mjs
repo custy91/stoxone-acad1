@@ -506,7 +506,13 @@ function parseRssItems(xml, hintCategory, defaultSource = "Financial Press") {
     const block = m[1];
     const titleRaw = (block.match(/<title>([\s\S]*?)<\/title>/) || [])[1] || "";
     const linkRaw = (block.match(/<link>([\s\S]*?)<\/link>/) || [])[1] || "";
-    const pubRaw = (block.match(/<pubDate>([\s\S]*?)<\/pubDate>/) || [])[1] || "";
+    const pubRaw = decodeXml(
+      (block.match(/<pubDate>([\s\S]*?)<\/pubDate>/) ||
+        block.match(/<dc:date>([\s\S]*?)<\/dc:date>/) ||
+        block.match(/<published>([\s\S]*?)<\/published>/) ||
+        block.match(/<updated>([\s\S]*?)<\/updated>/) ||
+        [])[1] || ""
+    );
     const descRaw = (block.match(/<description>([\s\S]*?)<\/description>/) || [])[1] || "";
     const sourceRaw = (block.match(/<source[^>]*>([\s\S]*?)<\/source>/) || [])[1] || defaultSource;
 
@@ -519,13 +525,17 @@ function parseRssItems(xml, hintCategory, defaultSource = "Financial Press") {
       .replace(new RegExp(`\\b${source.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "gi"), "")
       .replace(/^\s*[-–|:]+\s*/, "")
       .trim();
-    const pubDate = pubRaw ? new Date(pubRaw) : new Date();
+    const parsedPub = pubRaw ? new Date(pubRaw) : null;
+    const publishedAt =
+      parsedPub && !Number.isNaN(parsedPub.getTime())
+        ? parsedPub.toISOString()
+        : new Date().toISOString();
     items.push({
       headline,
       description: rawDesc.length > 25 ? rawDesc : "",
       source,
       sourceUrl: link,
-      publishedAt: Number.isNaN(pubDate.getTime()) ? new Date().toISOString() : pubDate.toISOString(),
+      publishedAt,
       hintCategory,
     });
   }
@@ -536,8 +546,14 @@ export async function collectAndProcessNews(force = false) {
   const db = ensureDb();
   if (!db) throw new Error("Failed to initialize StoxNews DB");
 
-  // Always purge any legacy noisy SEO quote headlines
-  db.articles = (db.articles || []).filter((a) => !isNoiseHeadline(a.headline));
+  // Always purge any legacy noisy SEO quote headlines or broken pubDate=collectedAt entries
+  if (!db.config.pubDateFixedV2) {
+    db.articles = [];
+    db.config.lastCollectedAt = null;
+    db.config.pubDateFixedV2 = true;
+  } else {
+    db.articles = (db.articles || []).filter((a) => !isNoiseHeadline(a.headline));
+  }
 
   const lastTs = db.config.lastCollectedAt ? new Date(db.config.lastCollectedAt).getTime() : 0;
   if (!force && db.articles.length >= 10 && Date.now() - lastTs < 10 * 60 * 1000) {
