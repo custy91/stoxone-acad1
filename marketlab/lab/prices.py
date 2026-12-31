@@ -39,14 +39,19 @@ _CUR = {"feed": None}
 
 # ----------------------------------------------------------------------------- settings (kept on this computer only)
 def _read():
+    d = {}
     for p in (SETTINGS, OLD_SECRETS):
         try:
-            d = json.loads(p.read_text())
-            if isinstance(d, dict):
-                return d
+            loaded = json.loads(p.read_text())
+            if isinstance(loaded, dict):
+                d = loaded
+                break
         except Exception:
             pass
-    return {}
+    env_upstox = os.environ.get("UPSTOX_ANALYTICS_TOKEN", "").strip()
+    if env_upstox and not isinstance(d.get("upstox"), dict):
+        d = {**d, "upstox": {"token": env_upstox}}
+    return d
 
 
 def _keys(bid, d=None):
@@ -64,7 +69,11 @@ def mode():
     m = d.get("mode")
     if m == "free" or m in B.ALL:
         return m
-    return "angel" if saved("angel", d) else "free"
+    if saved("angel", d):
+        return "angel"
+    if saved("upstox", d):
+        return "upstox"
+    return "free"
 
 
 def enabled():

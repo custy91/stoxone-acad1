@@ -18,6 +18,7 @@ import pandas as pd
 
 from sm import feed as F
 from sm import replay as RP
+from sx import db
 from sx import live as L
 from sx import market as M
 from sx import news as N
@@ -291,7 +292,7 @@ def sector_view(name, rng):
         h = U.U["hist"].get(r["sym"])
         if h is not None and len(h) > 56:
             wk_above += int(h["close"].iloc[-6] > h["close"].iloc[-56:-6].mean())
-    news = N.sector(sec["name"])
+    news = N.sector(sec["name"], wait=False)
     for h in news:
         h["since"] = since(sec["name"], h["time"])
     mid = r2(np.median([r["pct"] for r in rows if r["pct"] is not None])) if rows else None
@@ -522,7 +523,21 @@ class Handler(SimpleHTTPRequestHandler):
         try:
             # Smart Money
             if u.path == "/api/sm/live":
-                return self.send_json(F.snapshot(paths=q.get("paths", "1") == "1"))
+                paths = q.get("paths", "1") == "1"
+                def _get_sm():
+                    if not F.STATE["stocks"]:
+                        snap = db.get_snap("sm_live" if paths else "sm_live_nopaths")
+                        if snap and snap.get("stocks"):
+                            return snap
+                    res = F.snapshot(paths=paths)
+                    if res and res.get("stocks"):
+                        db.set_snap("sm_live" if paths else "sm_live_nopaths", res)
+                    else:
+                        snap = db.get_snap("sm_live" if paths else "sm_live_nopaths")
+                        if snap:
+                            return snap
+                    return res
+                return self.send_json(cached(("sm_live", paths), 3, _get_sm))
             if u.path == "/api/sm/chart":
                 return self.send_json(F.chart(q.get("sym", "NIFTY").upper(), q.get("tf", "5m")))
             if u.path == "/api/sm/quote":
@@ -556,7 +571,13 @@ class Handler(SimpleHTTPRequestHandler):
                 if q.get("tf") == "1d":
                     return self.send_json({"trades": [], "note": "Index: the intraday system runs on the 5m chart."})
             if u.path == "/api/lab/swing":
-                return self.send_json(SW.summary())
+                def _get_swing():
+                    res = SW.summary()
+                    if res and (res.get("positions") or res.get("picks") or res.get("live")):
+                        db.set_snap("lab_swing_summary", res)
+                        return res
+                    return db.get_snap("lab_swing_summary") or res
+                return self.send_json(cached("lab_swing", 10, _get_swing))
             if u.path == "/api/lab/trades":
                 return self.send_json(LV.chart_trades(q.get("sym", "NIFTY").upper(), q.get("tf", "5m"), q.get("strat") or None,
                                                       q.get("trend") or None, q.get("exit") or None))
@@ -570,9 +591,37 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json({"ready": bool(L.S["indices"]) and bool(U.U["cls"]), "progress": U.U["progress"], "time": L.S["time"],
                                        "classified": len(U.U["cls"]), "history": len(U.U["hist"])})
             if u.path == "/api/horizon":
-                return self.send_json(horizon(q.get("range", "today")))
+                rng = q.get("range", "today")
+                if rng not in ("today", "w1", "m1", "m3"):
+                    rng = "today"
+                def _get_hz():
+                    if not L.S["indices"]:
+                        snap = db.get_snap(f"horizon_{rng}")
+                        if snap and snap.get("sectors"):
+                            return snap
+                    res = horizon(rng)
+                    has_vals = any(s.get("v") is not None for s in (res.get("sectors") or []))
+                    if has_vals:
+                        db.set_snap(f"horizon_{rng}", res)
+                        return res
+                    snap = db.get_snap(f"horizon_{rng}")
+                    return snap if (snap and snap.get("sectors")) else res
+                return self.send_json(cached(("horizon", rng), 10 if rng == "today" else 30, _get_hz))
             if u.path == "/api/sector":
-                return self.send_json(sector_view(q.get("name", "Energy"), q.get("range", "today")))
+                name = q.get("name", "Energy")
+                rng = q.get("range", "today")
+                def _get_sec():
+                    key = f"sector_{name}_{rng}"
+                    if not L.S["indices"] or not L.S["stocks"]:
+                        snap = db.get_snap(key)
+                        if snap and not snap.get("error"):
+                            return snap
+                    res = sector_view(name, rng)
+                    if res and not res.get("error") and (res.get("n") or 0) > 0:
+                        db.set_snap(key, res)
+                        return res
+                    return db.get_snap(key) or res
+                return self.send_json(cached(("sector", name, rng), 15, _get_sec))
             if u.path == "/api/stock":
                 return self.send_json(stock_view(q.get("sym", "RELIANCE")))
             if u.path == "/api/search":
@@ -593,6 +642,7 @@ def boot():
     U.U["list"] = U.nifty500()
     if U.CLS.exists():
         U.U["cls"] = json.loads(U.CLS.read_text())
+    L.load_cached()
     threading.Thread(target=L.run, kwargs={"log": log}, daemon=True).start()
     threading.Thread(target=F.run, kwargs={"log": log}, daemon=True).start()
     threading.Thread(target=LV.run, kwargs={"log": log}, daemon=True).start()
@@ -624,6 +674,24 @@ def boot():
                 log(f"news: {e}")
             time.sleep(600)
     threading.Thread(target=warm, daemon=True).start()
+
+    def warm_snapshots():
+        time.sleep(5)
+        while True:
+            try:
+                if F.STATE["stocks"]:
+                    snap = F.snapshot(paths=True)
+                    if snap and snap.get("stocks"):
+                        db.set_snap("sm_live", snap)
+                if L.S["indices"]:
+                    for r in ("today", "w1", "m1"):
+                        hz = horizon(r)
+                        if any(s.get("v") is not None for s in (hz.get("sectors") or [])):
+                            db.set_snap(f"horizon_{r}", hz)
+            except Exception as e:
+                log(f"snapshots: {e}")
+            time.sleep(30)
+    threading.Thread(target=warm_snapshots, daemon=True).start()
 
 
 if __name__ == "__main__":

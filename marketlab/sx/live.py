@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 import numpy as np
 import pandas as pd
 
+from . import db
 from . import market as M
 from . import universe as U
 
@@ -133,8 +134,32 @@ def record():
     (DAYS / f"{M.now_ist().date()}.json").write_text(json.dumps(d))
 
 
+def load_cached():
+    snap = db.get_snap("sx_live_state", max_age=24 * 3600)
+    if isinstance(snap, dict):
+        if snap.get("indices") and not S["indices"]:
+            S["indices"] = snap["indices"]
+        if snap.get("stocks") and not S["stocks"]:
+            S["stocks"] = snap["stocks"]
+        if snap.get("members") and not S["members"]:
+            S["members"] = snap["members"]
+        if snap.get("time") and not S["time"]:
+            S["time"] = snap["time"]
+
+
+def save_cached():
+    if S["indices"] or S["stocks"]:
+        db.set_snap("sx_live_state", {
+            "indices": S["indices"],
+            "stocks": S["stocks"],
+            "members": S["members"],
+            "time": S["time"],
+        })
+
+
 def run(log=print):
-    last = {"idx": 0, "watch": 0, "members": 0, "fast": 0, "day": None}
+    load_cached()
+    last = {"idx": 0, "watch": 0, "members": 0, "fast": 0, "day": None, "db": 0}
     while True:
         try:
             today = M.now_ist().date()
@@ -169,6 +194,9 @@ def run(log=print):
                 last["fast"] = time.time()
             record()
             S["time"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            if time.time() - last["db"] >= 45 and (S["indices"] or S["stocks"]):
+                save_cached()
+                last["db"] = time.time()
         except Exception as e:
             log(f"live: {e}")
         time.sleep(5 if M.is_open() else 30)

@@ -19,6 +19,7 @@ import pandas as pd
 
 from . import market as M
 from . import smc
+from sx import db
 
 SPARK = "https://query2.finance.yahoo.com/v7/finance/spark?symbols={}&range=1d&interval=1m"
 INDICES = {"NIFTY": "^NSEI", "BANKNIFTY": "^NSEBANK", "SENSEX": "^BSESN"}
@@ -206,6 +207,48 @@ def _broker_closes(sym, yahoo):
     return s, True
 
 
+def seed_from_meta():
+    """Populate initial STATE['stocks'] immediately from NSE fno_list + SQLite daily levels (<50ms)."""
+    meta = STATE["meta"]
+    if not meta:
+        return
+    stocks = {}
+    for s, nse in meta.items():
+        ltp = nse.get("ltp")
+        prev = nse.get("prev")
+        opn = nse.get("open") or prev
+        if not (ltp and prev and opn):
+            continue
+        dly = STATE["daily"].get(s)
+        fo = (ltp / opn - 1) * 100
+        ind = STATE["industry"].get(s, "")
+        row = {
+            "src": "nse",
+            "sym": s,
+            "name": nse["name"],
+            "sector": sector_of(s, ind),
+            "ltp": round(ltp, 2),
+            "pct": round((ltp / prev - 1) * 100, 2),
+            "from_open": round(fo, 2),
+            "disp": round(fo / ((dly or {}).get("range") or 2.0), 2),
+            "path": [],
+            "value_cr": nse.get("value_cr"),
+            "ffmc": nse.get("ffmc", 0),
+        }
+        if dly:
+            row["pdh"], row["pdl"] = round(dly["pdh"], 2), round(dly["pdl"], 2)
+        stocks[s] = row
+    bull = sorted([r for r in stocks.values() if r["from_open"] > 0], key=lambda r: -r["disp"])
+    bear = sorted([r for r in stocks.values() if r["from_open"] <= 0], key=lambda r: r["disp"])
+    for i, r in enumerate(bull):
+        r["rank"], r["side"] = i + 1, "bull"
+    for i, r in enumerate(bear):
+        r["rank"], r["side"] = i + 1, "bear"
+    with LOCK:
+        if not STATE["stocks"]:
+            STATE.update(stocks=stocks, time=datetime.now(timezone.utc).isoformat(timespec="seconds"))
+
+
 def cycle(stocks_too, structure):
     meta = STATE["meta"]
     syms = list(meta)
@@ -384,14 +427,26 @@ def run(log=print):
                 STATE["industry"], STATE["meta"] = industries(), fno_list()
                 last.update(day=today, nse=time.time())
                 log(f"{len(STATE['meta'])} F&O stocks; loading daily levels")
+                cached_daily = db.get_snap("sm_daily_levels", max_age=12 * 3600)
+                if isinstance(cached_daily, dict) and len(cached_daily) >= 50:
+                    STATE["daily"] = cached_daily
+                    log(f"loaded {len(cached_daily)} daily levels from SQLite")
+                seed_from_meta()
+                if STATE["stocks"]:
+                    db.set_snap("sm_live", snapshot(paths=True))
                 STATE["daily_idx"] = {}
                 for k, y in INDICES.items():
                     try:
                         STATE["daily_idx"][k] = daily_bars(y)
                     except Exception:
                         pass
-                cycle(True, True)                 # show prices before the slow daily levels arrive
-                STATE["daily"] = load_daily(list(STATE["meta"]), log)
+                cycle(True, True)                 # enrich with 1m paths, 5m bars, and SMC structure
+                if STATE["stocks"]:
+                    db.set_snap("sm_live", snapshot(paths=True))
+                if not STATE["daily"]:
+                    STATE["daily"] = load_daily(list(STATE["meta"]), log)
+                    if STATE["daily"]:
+                        db.set_snap("sm_daily_levels", STATE["daily"])
             live = M.is_open()
             if time.time() - last["nse"] >= (60 if live else 1800):
                 try:
